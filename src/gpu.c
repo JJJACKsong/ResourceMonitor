@@ -1,4 +1,5 @@
 #include "rm.h"
+#include "wddm.h"
 
 /* ------------------------------------------------------------------------- */
 /* Load NVML dynamically for GPU measurements. */
@@ -90,8 +91,11 @@ void gpu_sample(void)
             nvFails = 0;
         }
     } else {
-        put(&g_gpuLoad, gpu_fallback_load(TRUE));
-        put(&g_gpuTemp, NAN);
+        double temp, load;
+        if (meter_gpu(&temp, &load)) gpu_fallback_load(FALSE);
+        else load = gpu_fallback_load(TRUE);
+        put(&g_gpuLoad, load);
+        put(&g_gpuTemp, temp);
     }
 }
 
@@ -257,7 +261,8 @@ void gpu_detail_sample(GpuDetail *d)
         }
     }
     if (!d->nv) {
-        LONG load = get(&g_gpuLoad);
+        LONG load = get(&g_gpuLoad), temp = get(&g_gpuTemp);
+        if (temp != NOVAL) d->temp = (int)((temp + 5) / 10);
         if (load != NOVAL) d->load = (int)((load + 5) / 10);
     }
     gpu_top_sample(d);

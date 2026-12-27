@@ -61,9 +61,9 @@ static void pop_layout(void)
     if (g_popTitle) DeleteObject(g_popTitle);
     if (g_popMono) DeleteObject(g_popMono);
     if (g_popBody) DeleteObject(g_popBody);
-    g_popTitle = create_font(FONT_SANS, 100, CLEARTYPE_QUALITY);
-    g_popMono = create_font(FONT_MONO, 90, CLEARTYPE_QUALITY);
-    g_popBody = create_font(FONT_MONO, 95, CLEARTYPE_QUALITY);   /* Application name. */
+    g_popTitle = create_font(FW_SEMIBOLD, 100, CLEARTYPE_QUALITY);
+    g_popMono = create_font(FW_NORMAL, 90, CLEARTYPE_QUALITY);
+    g_popBody = create_font(FW_NORMAL, 95, CLEARTYPE_QUALITY);   /* Application name. */
     if (g_popKind) {
         pop_layout_detail();
         return;

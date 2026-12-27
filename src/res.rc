@@ -14,10 +14,10 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "Stensio Media Enterprise AB"
-      VALUE "FileDescription", "ResourceMonitor - CPU, GPU, RAM, disk, temperature and network in the taskbar"
-      VALUE "FileVersion", "1.4.0"
+      VALUE "FileDescription", "ResourceMonitor Local - CPU, GPU, RAM, disk, temperature and network in the taskbar"
+      VALUE "FileVersion", "1.4.0-local"
       VALUE "ProductName", "ResourceMonitor"
-      VALUE "ProductVersion", "1.4.0"
+      VALUE "ProductVersion", "1.4.0-local"
       VALUE "OriginalFilename", "ResourceMonitor.exe"
       VALUE "LegalCopyright", "Copyright (c) 2026 Stensio Media Enterprise AB. MIT License."
     END
@@ -27,7 +27,3 @@ BEGIN
     VALUE "Translation", 0x0409, 1200
   END
 END
-
-201 RCDATA "fonts/RMBroadcast-Medium.sub.ttf"
-202 RCDATA "fonts/RMBroadcast-SemiBold.sub.ttf"
-203 RCDATA "fonts/RMBroadcast-Bold.sub.ttf"

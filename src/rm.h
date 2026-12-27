@@ -141,13 +141,6 @@ typedef struct {
     int     nTop;
     NetItem top[NET_TOP];                /* Mbit/s per address. */
 } NetDetail;
-#define FONT_CAP L"RM Broadcast SemiBold"
-#define FONT_SUB L"RM Broadcast Medium"
-#define FONT_SANS FONT_CAP
-#define FONT_MONO FONT_SUB
-#define IDR_FONT_MEDIUM   201
-#define IDR_FONT_SEMIBOLD 202
-#define IDR_FONT_BOLD     203
 #define NBLK 5
 #define BLK_NET 4
 #define POP_CLASS  L"ResourceMonitorCores"
@@ -231,8 +224,7 @@ void load_position(void);
 void save_position(void);
 void reset_position(void);
 void free_buffers(void);
-void load_embedded_font(int id);
-HFONT create_font(const WCHAR *face, int tenthsPt, BYTE quality);
+HFONT create_font(int weight, int tenthsPt, BYTE quality);
 void make_fonts(void);
 int text_w(HDC dc, HFONT f, const WCHAR *s);
 void render(void);

@@ -2,10 +2,10 @@
  * ResourceMonitor displays CPU, GPU, temperature, RAM and network readings in the taskbar.
  *
  * The application uses C and Win32 with only Windows system DLLs required.
- *   CPU load: PDH Processor Information / % Processor Utility, as in Task Manager.
+ *   CPU load: GetSystemTimes busy fraction.
  *   Per-core load: NtQuerySystemInformation(SystemProcessorPerformanceInformation).
  *   RAM: GlobalMemoryStatusEx.
- *   GPU load and temperature: NVML on NVIDIA. Windows GPU Engine counters supply fallback load.
+ *   GPU load and temperature: NVML on NVIDIA. WDDM for Radeon, PDH fallback.
  *   Network: GetIfEntry2 for the adapter with the default Internet route.
  *   Addresses: Microsoft-Windows-Kernel-Network ETW events while the network panel is open
  *              (requires administrator privileges).
@@ -142,13 +142,43 @@ static void CALLBACK zorder_event(HWINEVENTHOOK hook, DWORD ev, HWND hwnd, LONG 
     raise_if_covered();
 }
 
+static HANDLE sensorMapping;
+static volatile LONG *sensorData;
+static void sensor_init(void)
+{
+    WCHAR name[80];
+    swprintf(name,80,L"Local\\ResourceMonitor.Temp.%lu",GetCurrentProcessId());
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,8,name);
+    if (h) {
+        if (GetLastError()!=ERROR_ALREADY_EXISTS)
+            sensorData = MapViewOfFile(h,FILE_MAP_READ,0,0,8);
+        if (sensorData) sensorMapping = h; else CloseHandle(h);
+    }
+}
+static void sensor_tick(void)
+{
+    if (!sensorData) return;
+    DWORD age = GetTickCount() - (DWORD)sensorData[1];
+    LONG t = sensorData[0];
+    BOOL valid = age < 5500 && t>0 && t<=1300;
+    InterlockedExchange(&g_cpuTemp, valid ? t : NOVAL);
+    InterlockedExchange(&g_tempSource, valid ? 3 : 0);
+}
+static void sensor_start(void)
+{
+    WCHAR path[MAX_PATH], args[20];
+    module_path(path,L"RyzenTemp.exe");
+    swprintf(args,20,L"%lu",GetCurrentProcessId());
+    ShellExecuteW(g_host,L"runas",path,args,NULL,SW_HIDE);
+}
+
 static void show_menu(void)
 {
     HMENU m = CreatePopupMenu();
     if (!m) return;
-    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, g_tempStatus);
-    if (!g_elevated && !protected_executable(g_exePath))
-        AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"CPU temperature: install ResourceMonitor or run as administrator");
+    if (sensorData && get(&g_cpuTemp)==NOVAL)
+        AppendMenuW(m,MF_STRING,4321,L"Enable CPU temperature (UAC)");
+    else AppendMenuW(m, MF_STRING | MF_GRAYED, 0, sensorData ? L"CPU temperature: Ryzen Tctl/Tdie" : g_tempStatus);
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (autostart_enabled() ? MF_CHECKED : 0), IDM_AUTOSTART, L"Start with Windows");
     AppendMenuW(m, MF_STRING | (g_hasPos ? 0 : MF_GRAYED), IDM_RESETPOS, L"Reset position");
@@ -175,6 +205,7 @@ static void show_menu(void)
     raise_if_covered();
 
     switch (cmd) {
+    case 4321: sensor_start(); break;
     case IDM_AUTOSTART:
         if (!autostart_set(!autostart_enabled()))
             MessageBoxW(owner, L"Could not update autostart. Run ResourceMonitor as administrator to change an existing elevated task.",
@@ -208,6 +239,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_TIMER:
         if (wp == TIMER_TICK) {
+            sensor_tick();
             BOOL fs = fullscreen_active();
             if (fs && !g_hidden) {
                 ShowWindow(h, SW_HIDE);
@@ -454,6 +486,7 @@ static void close_old_instances(void)
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
 {
     (void)prev; (void)show;
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     init_paths();
     g_elevated = is_elevated();
     BOOL askedForAdmin = cmdLine && wcsstr(cmdLine, ARG_ADMIN) != NULL;
@@ -531,16 +564,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
 
     g_light = read_light_theme();
     load_position();
-    load_embedded_font(IDR_FONT_MEDIUM);
-    load_embedded_font(IDR_FONT_SEMIBOLD);
-    load_embedded_font(IDR_FONT_BOLD);
     if (!create_bar())
         return 1;
     if (g_host)
         SetTimer(g_host, TIMER_WATCH, WATCH_MS, NULL);
 
     HANDLE t1 = CreateThread(NULL, 0, sampler_thread, NULL, 0, NULL);
-    HANDLE t2 = CreateThread(NULL, 0, temp_thread, NULL, 0, NULL);
+    /* No WMI polling or persistent COM objects without a temperature provider. */
+    BOOL wantTemp = pawnio_ready() || GetEnvironmentVariableW(L"RM_WMI_TEMP", NULL, 0) > 0;
+    if (!wantTemp) sensor_init();
+    HANDLE t2 = wantTemp ? CreateThread(NULL, 0, temp_thread, NULL, 0, NULL) : NULL;
+    if (!t2) lstrcpynW(g_tempStatus, L"CPU temperature: off", ARRAYSIZE(g_tempStatus));
     InitializeCriticalSection(&g_detLock);
     InitializeCriticalSection(&g_etwLock);
     if (g_elevated) net_etw_stop_leftover();
@@ -554,7 +588,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
     SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, NULL, zorder_event, 0, 0, WINEVENT_OUTOFCONTEXT);
     SetWinEventHook(EVENT_SYSTEM_MENUPOPUPEND, EVENT_SYSTEM_MENUPOPUPEND, NULL, zorder_event, 0, 0, WINEVENT_OUTOFCONTEXT);
 
-    autostart_init();
+    if (g_elevated) autostart_init(); /* Normal local installs use only the user Run entry. */
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
@@ -562,6 +596,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
         DispatchMessageW(&msg);
     }
 
+    if (sensorData) UnmapViewOfFile((const void *)sensorData);
+    if (sensorMapping) CloseHandle(sensorMapping);
     net_etw_shutdown();                 /* ETW sessions can outlive their process unless explicitly stopped. */
     free_buffers();
     if (g_mutex) { ReleaseMutex(g_mutex); CloseHandle(g_mutex); g_mutex = NULL; }

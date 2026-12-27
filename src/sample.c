@@ -37,9 +37,6 @@ LONG get(volatile LONG *src)
 /* ------------------------------------------------------------------------- */
 /* CPU load and RAM */
 
-static PDH_HQUERY   g_pdhQuery;
-static PDH_HCOUNTER g_pdhCounter;
-static BOOL         g_pdhOk;
 static ULONGLONG    g_prevIdle, g_prevTotal;
 
 static ULONGLONG ft2u(FILETIME f)
@@ -49,16 +46,6 @@ static ULONGLONG ft2u(FILETIME f)
 
 static void cpu_init(void)
 {
-    if (PdhOpenQueryW(NULL, 0, &g_pdhQuery) == ERROR_SUCCESS) {
-        if (PdhAddEnglishCounterW(g_pdhQuery, L"\\Processor Information(_Total)\\% Processor Utility",
-                                  0, &g_pdhCounter) == ERROR_SUCCESS &&
-            PdhCollectQueryData(g_pdhQuery) == ERROR_SUCCESS) {
-            g_pdhOk = TRUE;
-        } else {
-            PdhCloseQuery(g_pdhQuery);
-            g_pdhQuery = NULL;
-        }
-    }
     FILETIME i, k, u;
     if (GetSystemTimes(&i, &k, &u)) {
         g_prevIdle  = ft2u(i);
@@ -77,17 +64,6 @@ static double cpu_sample(void)
         g_prevTotal = total;
         if (dt > 0 && di <= dt)
             fallback = 100.0 * (double)(dt - di) / (double)dt;
-    }
-    if (g_pdhOk) {
-        PDH_FMT_COUNTERVALUE v;
-        if (PdhCollectQueryData(g_pdhQuery) == ERROR_SUCCESS &&
-            PdhGetFormattedCounterValue(g_pdhCounter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, NULL, &v) == ERROR_SUCCESS &&
-            (v.CStatus == PDH_CSTATUS_VALID_DATA || v.CStatus == PDH_CSTATUS_NEW_DATA)) {
-            double d = v.doubleValue;
-            if (d < 0) d = 0;
-            if (d > 100) d = 100;
-            return d;
-        }
     }
     return fallback;
 }

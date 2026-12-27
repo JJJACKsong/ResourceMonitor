@@ -47,9 +47,6 @@ int wmain(void)
     swprintf(name, 64, L"ResourceMonitorTest-%lu", GetCurrentProcessId());
     HDESK desktop = CreateDesktopW(name, NULL, NULL, 0, GENERIC_ALL, NULL);
     assert(desktop && SetThreadDesktop(desktop));
-    load_embedded_font(IDR_FONT_MEDIUM);
-    load_embedded_font(IDR_FONT_SEMIBOLD);
-    load_embedded_font(IDR_FONT_BOLD);
     make_fonts();
     layout(48);
     int width = g_w;
@@ -111,6 +108,21 @@ int wmain(void)
     assert(g_pop && g_detEvent == event);
     pop_close();
     puts("PASS: lazy detail worker startup and reuse");
+    InitializeCriticalSection(&g_etwLock);
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    g_popClosedAt = 0;
+    pop_toggle(1);
+    assert(g_pop && g_detEvent == event);
+    BOOL sampled = FALSE;
+    for (int i = 0; i < 100 && !sampled; ++i) {
+        Sleep(50);
+        EnterCriticalSection(&g_detLock);
+        sampled = g_gpuDet.sampled;
+        LeaveCriticalSection(&g_detLock);
+    }
+    assert(sampled);
+    pop_close();
+    puts("PASS: GPU detail request after RAM");
     puts("PASS: layout invalidation, asynchronous detail view, repaint snapshot and collector wakeup");
     return 0;
 }

@@ -1,3 +1,7 @@
+> **自用增强版 · Windows x64**　请先看 [中文安装与同步说明](LOCAL.md)。本分支包含系统字体、WDDM 显卡监控和可选 Ryzen 温度助手。下方为上游文档。
+>
+> **Community fork** — This Windows x64 build uses system fonts and adds Radeon temperature readings and an optional Ryzen 5700X helper. See [local build and sensor notes](LOCAL.md) before installing. The original project documentation follows below.
+
 # ResourceMonitor
 
 A tiny, fast system meter that lives in the Windows taskbar, next to the clock.

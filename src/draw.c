@@ -23,9 +23,7 @@ static HGDIOBJ g_outOld, g_maskOld;
 static DWORD  *g_outBits, *g_maskBits;
 static int     g_bufW, g_bufH;
 
-/* Barlow Condensed (SIL OFL) with tabular digits baked in and renamed to RM Broadcast. Load the
-   embedded font only for this process. */
-#define FONT_VAL L"RM Broadcast Bold"
+
 
 static HFONT g_fCap, g_fVal, g_fSub;   /* Heading (CPU), value (30) and detail (48 degrees, percent or GB). */
 static int   g_capAsc, g_capH, g_valAsc, g_track;
@@ -152,36 +150,20 @@ static BOOL ensure_buffers(int w, int h)
 static BOOL dw_measure(HFONT f, const WCHAR *s, int extra, int *w);
 static void dw_fonts_reset(void);
 
-void load_embedded_font(int id)
+HFONT create_font(int weight, int tenthsPt, BYTE quality)
 {
-    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(id), (LPCWSTR)RT_RCDATA);
-    if (!r) return;
-    HGLOBAL g = LoadResource(NULL, r);
-    DWORD size = SizeofResource(NULL, r);
-    void *p = g ? LockResource(g) : NULL;
-    DWORD count = 0;
-    if (p && size)
-        AddFontMemResourceEx(p, size, NULL, &count);
-}
-
-HFONT create_font(const WCHAR *face, int tenthsPt, BYTE quality)
-{
-    HFONT f = CreateFontW(-MulDiv(tenthsPt, (int)g_dpi, 720), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                          DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, quality,
-                          DEFAULT_PITCH | FF_DONTCARE, face);
-    HDC dc = GetDC(NULL);
-    HGDIOBJ old = SelectObject(dc, f);
-    WCHAR got[LF_FACESIZE] = L"";
-    GetTextFaceW(dc, LF_FACESIZE, got);
-    SelectObject(dc, old);
-    ReleaseDC(NULL, dc);
-    if (_wcsicmp(got, face) != 0) {      /* Use Segoe UI as the fallback when the embedded font is missing. */
-        DeleteObject(f);
-        f = CreateFontW(-MulDiv(tenthsPt, (int)g_dpi, 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                        DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, quality,
-                        DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    }
-    return f;
+    NONCLIENTMETRICSW metrics = {0};
+    metrics.cbSize = sizeof metrics;
+    LOGFONTW font = {0};
+    if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof metrics, &metrics, 0))
+        font = metrics.lfMessageFont;
+    if (!font.lfFaceName[0])
+        lstrcpynW(font.lfFaceName, L"Segoe UI", LF_FACESIZE);
+    font.lfHeight = -MulDiv(tenthsPt, (int)g_dpi, 720);
+    font.lfWidth = 0;
+    font.lfWeight = weight;
+    font.lfQuality = quality;
+    return CreateFontIndirectW(&font);
 }
 
 int g_layoutTaskbarH = -1;
@@ -194,9 +176,9 @@ void make_fonts(void)
     if (g_fCap) DeleteObject(g_fCap);
     if (g_fVal) DeleteObject(g_fVal);
     if (g_fSub) DeleteObject(g_fSub);
-    g_fCap = create_font(FONT_CAP, 83, ANTIALIASED_QUALITY);    /* 11 px */
-    g_fVal = create_font(FONT_VAL, 143, ANTIALIASED_QUALITY);   /* 19 px */
-    g_fSub = create_font(FONT_SUB, 83, ANTIALIASED_QUALITY);    /* 11 px */
+    g_fCap = create_font(FW_NORMAL, 83, ANTIALIASED_QUALITY);    /* 11 px */
+    g_fVal = create_font(FW_SEMIBOLD, 120, ANTIALIASED_QUALITY);   /* 16 px */
+    g_fSub = create_font(FW_NORMAL, 83, ANTIALIASED_QUALITY);    /* 11 px */
 }
 
 static int text_w_ex(HDC dc, HFONT f, int extra, const WCHAR *s)
@@ -215,7 +197,7 @@ static int text_w_ex(HDC dc, HFONT f, int extra, const WCHAR *s)
 
 int text_w(HDC dc, HFONT f, const WCHAR *s) { return text_w_ex(dc, f, 0, s); }
 
-static const WCHAR *k_capText[NBLK] = { L"CPU", L"GPU", L"RAM", L"System disk", L"Network" };
+static const WCHAR *k_capText[NBLK] = { L"CPU", L"GPU", L"RAM", L"Disk", L"Network" };
 
 /* Fixed-width block templates prevent the layout from shifting as values change. */
 static void layout(int taskbarH)
@@ -253,7 +235,7 @@ static void layout(int taskbarH)
     g_arrW = MulDiv(7, u, 96);
     g_arrH = MulDiv(6, u, 96);
     g_arrGap = MulDiv(4, u, 96);
-    g_netGap = MulDiv(18, u, 96);
+    g_netGap = MulDiv(12, u, 96);
     g_netValW = text_w(dc, g_fVal, L"999,9");
     int mbW = text_w(dc, g_fSub, L"Mbit/s");
     g_bw[3] = max2(capW[3] + gapLabel + text_w(dc, g_fSub, L"free"), text_w(dc, g_fVal, L"999") + gapSuffix + subGB);
@@ -261,7 +243,7 @@ static void layout(int taskbarH)
     ReleaseDC(NULL, dc);
 
     g_padX = MulDiv(8, u, 96);
-    g_gap = MulDiv(16, u, 96);
+    g_gap = MulDiv(12, u, 96);
     g_bx[0] = g_padX;
     for (int i = 1; i < NBLK; i++)
         g_bx[i] = g_bx[i - 1] + g_bw[i - 1] + g_gap;
@@ -403,7 +385,7 @@ static void dw_fonts_reset(void)
     }
 }
 
-/* DirectWrite face for the corresponding GDI font (the same embedded Barlow). NULL selects GDI. */
+/* DirectWrite face for the corresponding GDI font. NULL selects GDI. */
 static DwFont *dw_font(HFONT f)
 {
     if (!f || !dw_init()) return NULL;
@@ -551,22 +533,43 @@ static BOOL dw_draw(const WCHAR *s, HFONT f, int extra, int x, int y, UINT align
 typedef struct { const WCHAR *s; int x, y; UINT align; HFONT font; int extra; COLORREF c; } Text;
 
 /* Draw white antialiased text into a mask, then color it in the output buffer. */
-static void draw_text(const Text *t, int dx, int dy, COLORREF c, int alpha)
+static void draw_text(const Text *t, int dx, int dy, COLORREF c, int alpha, COLORREF shadow, int shadowA)
 {
     if (dw_draw(t->s, t->font, t->extra, t->x + dx, t->y + dy, t->align, c, alpha))
         return;
-    RECT all = { 0, 0, g_bufW, g_bufH };
-    FillRect(g_maskDC, &all, (HBRUSH)GetStockObject(BLACK_BRUSH));
     SelectObject(g_maskDC, t->font);
+    SIZE size;
+    int len = (int)wcslen(t->s);
+    if (!len || !GetTextExtentPoint32W(g_maskDC, t->s, len, &size)) return;
+    int pad = MulDiv(4, (int)g_dpi, 96);
+    int width = size.cx + len * t->extra;
+    int left = t->x + dx - (t->align == TA_RIGHT ? width : 0);
+    RECT bounds = { left - pad, t->y + dy - size.cy - pad,
+                    left + width + pad, t->y + dy + size.cy / 2 + pad };
+    RECT all = { 0, 0, g_bufW, g_bufH }, clip;
+    if (!IntersectRect(&clip, &all, &bounds)) return;
+    FillRect(g_maskDC, &clip, (HBRUSH)GetStockObject(BLACK_BRUSH));
     SetTextCharacterExtra(g_maskDC, t->extra);
     SetTextAlign(g_maskDC, t->align | TA_BASELINE | TA_NOUPDATECP);
     TextOutW(g_maskDC, t->x + dx, t->y + dy, t->s, (int)wcslen(t->s));
     SetTextCharacterExtra(g_maskDC, 0);
     GdiFlush();
-    int n = g_bufW * g_bufH;
-    for (int i = 0; i < n; i++) {
-        int m = g_gdiLut[(g_maskBits[i] >> 8) & 0xFF];
-        if (m) blend_px(&g_outBits[i], c, m * alpha / 255);
+    /* The local GDI profile can reuse this coverage for the one-pixel shadow. */
+    if (shadowA) {
+        for (int y = clip.top; y < clip.bottom && y+1 < g_bufH; ++y) {
+            for (int x = clip.left; x < clip.right; ++x) {
+                int i = y * g_bufW + x;
+                int m = g_gdiLut[(g_maskBits[i] >> 8) & 0xFF];
+                if (m) blend_px(&g_outBits[i + g_bufW], shadow, m * shadowA / 255);
+            }
+        }
+    }
+    for (int y = clip.top; y < clip.bottom; ++y) {
+        for (int x = clip.left; x < clip.right; ++x) {
+            int i = y * g_bufW + x;
+            int m = g_gdiLut[(g_maskBits[i] >> 8) & 0xFF];
+            if (m) blend_px(&g_outBits[i], c, m * alpha / 255);
+        }
     }
 }
 
@@ -649,8 +652,19 @@ void render(void)
     fmt_dec(vRam, ARRAYSIZE(vRam), ram);
     fmt_dec(vDown, ARRAYSIZE(vDown), down);
     fmt_dec(vUp, ARRAYSIZE(vUp), up);
+    /* Keep the window's accessible name in sync with the visible loads. */
     fmt_temp(tCpu, ARRAYSIZE(tCpu), cpuT);
     fmt_temp(tGpu, ARRAYSIZE(tGpu), gpuT);
+    static WCHAR previous[96];
+    static HWND previousBar;
+    WCHAR title[96];
+    swprintf(title, ARRAYSIZE(title), L"ResourceMonitor | CPU %ls%% %ls | GPU %ls%% %ls",
+             vCpu, cpuT == NOVAL ? L"" : tCpu, vGpu, gpuT == NOVAL ? L"" : tGpu);
+    if (previousBar != g_hwnd || wcscmp(previous,title)) {
+        SetWindowTextW(g_hwnd, title);
+        lstrcpynW(previous,title,ARRAYSIZE(previous));
+        previousBar = g_hwnd;
+    }
 
     HDC dc = g_maskDC;
     int sfx = MulDiv(2, (int)g_dpi, 96);
@@ -670,7 +684,8 @@ void render(void)
     for (int i = 0; i < 4; i++) {
         int x = g_bx[i], r = g_bx[i] + g_bw[i];
         texts[k++] = (Text){ k_capText[i], x, g_capBase, TA_LEFT, g_fCap, g_track, p.cap };
-        texts[k++] = (Text){ right[i], r, g_capBase, TA_RIGHT, g_fSub, 0, rightCol[i] };
+        if (i >= 2 || (i == 0 ? cpuT : gpuT) != NOVAL)
+            texts[k++] = (Text){ right[i], r, g_capBase, TA_RIGHT, g_fSub, 0, rightCol[i] };
         texts[k++] = (Text){ values[i], x, g_valBase, TA_LEFT, g_fVal, 0, p.value };
         texts[k++] = (Text){ suffix[i], x + text_w(dc, g_fVal, values[i]) + sfx, g_valBase, TA_LEFT, g_fSub, 0, p.sub };
     }
@@ -684,11 +699,14 @@ void render(void)
     texts[k++] = (Text){ vDown, nx + g_arrW + g_arrGap, g_valBase, TA_LEFT, g_fVal, 0, p.value };
     texts[k++] = (Text){ vUp, ux + g_arrW + g_arrGap, g_valBase, TA_LEFT, g_fVal, 0, p.value };
 
+#ifndef RM_GDI_TEXT
     if (p.shadowA)
         for (int i = 0; i < k; i++)
-            draw_text(&texts[i], 0, 1, p.shadow, p.shadowA);
+            draw_text(&texts[i], 0, 1, p.shadow, p.shadowA, 0, 0);
+    p.shadowA = 0;
+#endif
     for (int i = 0; i < k; i++)
-        draw_text(&texts[i], 0, 0, texts[i].c, 255);
+        draw_text(&texts[i], 0, 0, texts[i].c, 255, p.shadow, p.shadowA);
 
     int arrY = g_valBase - g_valAsc / 2 - g_arrH / 2;
     fill_tri(nx, arrY, g_arrW, g_arrH, TRUE, p.accent);
